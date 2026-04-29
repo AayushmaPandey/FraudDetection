@@ -1,15 +1,96 @@
-import nest_asyncio
-import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-import threading
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from imblearn.over_sampling import SMOTE
 
-nest_asyncio.apply()
+# =====================
+# MODEL TRAIN (startup ma)
+# =====================
+def train_model():
+    np.random.seed(42)
+    n = 10000
+    data = []
 
+    for i in range(n):
+        is_fraud = 1 if np.random.rand() < 0.05 else 0
+
+        if is_fraud:
+            login_hour = np.random.choice([0,1,2,3,4,22,23])
+            time_since_last_login = np.random.uniform(0, 2)
+            location_changed = 1
+            new_device = 1
+            login_attempts = np.random.randint(3, 10)
+            vpn_detected = np.random.choice([0,1], p=[0.3, 0.7])
+            geo_ip_mismatch = 1
+            device_os_changed = 1
+            browser_changed = 1
+            rapid_reset_attempt = 1
+            photo_verify_failed = np.random.choice([0,1], p=[0.2, 0.8])
+            session_duration = np.random.uniform(0, 60)
+            ip_risk_score = np.random.uniform(0.6, 1.0)
+            same_device_logged_out = 0
+        else:
+            login_hour = np.random.randint(8, 22)
+            time_since_last_login = np.random.uniform(12, 720)
+            location_changed = np.random.choice([0,1], p=[0.95, 0.05])
+            new_device = np.random.choice([0,1], p=[0.97, 0.03])
+            login_attempts = np.random.randint(1, 2)
+            vpn_detected = np.random.choice([0,1], p=[0.95, 0.05])
+            geo_ip_mismatch = np.random.choice([0,1], p=[0.97, 0.03])
+            device_os_changed = np.random.choice([0,1], p=[0.98, 0.02])
+            browser_changed = np.random.choice([0,1], p=[0.95, 0.05])
+            rapid_reset_attempt = np.random.choice([0,1], p=[0.99, 0.01])
+            photo_verify_failed = np.random.choice([0,1], p=[0.95, 0.05])
+            session_duration = np.random.uniform(120, 3600)
+            ip_risk_score = np.random.uniform(0.0, 0.3)
+            same_device_logged_out = np.random.choice([0,1], p=[0.98, 0.02])
+
+        data.append({
+            'login_hour': login_hour,
+            'time_since_last_login_mins': time_since_last_login,
+            'location_changed': location_changed,
+            'new_device': new_device,
+            'login_attempts': login_attempts,
+            'vpn_detected': vpn_detected,
+            'geo_ip_mismatch': geo_ip_mismatch,
+            'device_os_changed': device_os_changed,
+            'browser_changed': browser_changed,
+            'rapid_reset_attempt': rapid_reset_attempt,
+            'photo_verify_failed': photo_verify_failed,
+            'session_duration_secs': session_duration,
+            'ip_risk_score': ip_risk_score,
+            'same_device_logged_out': same_device_logged_out,
+            'is_suspicious': is_fraud
+        })
+
+    df = pd.DataFrame(data)
+    X = df.drop('is_suspicious', axis=1)
+    y = df['is_suspicious']
+
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+    smote = SMOTE(random_state=42)
+    X_train_bal, y_train_bal = smote.fit_resample(X_train, y_train)
+
+    model = RandomForestClassifier(n_estimators=100, random_state=42)
+    model.fit(X_train_bal, y_train_bal)
+
+    print("✅ Model trained successfully!")
+    return model
+
+# Train model on startup
+model = train_model()
+
+# =====================
+# FASTAPI APP
+# =====================
 app = FastAPI(
     title="eSewa Auth Anomaly Detection API",
-    description="Detects suspicious login behavior for eSewa Hackathon 2026",
+    description="Detects suspicious login behavior — eSewa Hackathon 2026 Challenge 8",
     version="1.0.0"
 )
 
@@ -40,8 +121,8 @@ class LoginRequest(BaseModel):
 def home():
     return {
         "message": "eSewa Auth Anomaly Detection API 🚀",
-        "team": "Your Team Name",
-        "challenge": "Challenge 8 - Authentication Anomaly Detection"
+        "challenge": "Challenge 8 - Authentication Anomaly Detection",
+        "docs": "/docs"
     }
 
 @app.get("/health")
@@ -66,11 +147,11 @@ def predict(data: LoginRequest):
         data.ip_risk_score,
         data.same_device_logged_out
     ]]
-    
+
     prediction = model.predict(features)[0]
     probability = model.predict_proba(features)[0]
     risk_score = round(probability[1] * 100, 1)
-    
+
     if risk_score >= 70:
         status = "HIGH RISK 🚨"
         action = "BLOCK_LOGIN"
@@ -83,7 +164,7 @@ def predict(data: LoginRequest):
         status = "LOW RISK ✅"
         action = "ALLOW_LOGIN"
         alert = "None"
-    
+
     return {
         "is_suspicious": bool(prediction),
         "risk_score": risk_score,
@@ -97,12 +178,3 @@ def predict(data: LoginRequest):
             "rapid_attempts": data.login_attempts > 3
         }
     }
-
-def run():
-    uvicorn.run(app, host="0.0.0.0", port=8000)
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=10000)
-
-print("✅ FastAPI LIVE at http://localhost:8000")
-print("📖 Docs at http://localhost:8000/docs")

@@ -1,7 +1,7 @@
 fastapi
 uvicorn
-nest-asyncio
-pydantic
 scikit-learn
-numpy
+imbalanced-learn
 pandas
+numpy
+pydantic
